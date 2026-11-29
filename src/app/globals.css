@@ -643,6 +643,11 @@ html:has(#tv-startup[open]) { overflow: hidden; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .tv-arrow-face svg { translate: var(--arrow-offset, 0px) 0; transition: translate 180ms ease-in-out; }
+  .tv-arrow .tv-arrow-face { transition: scale 140ms ease-out; }
+  @media (hover: hover) {
+    .tv-arrow:enabled:hover .tv-arrow-face { scale: 1.05; }
+  }
+  .tv-arrow:enabled:is(:active, [data-pressed]) .tv-arrow-face { scale: .97; transition-duration: 60ms; }
 }
 .tv-arrow { position: absolute; z-index: 1; top: 50%; transform: translateY(-50%); opacity: var(--cue-opacity, 1); }
 .tv-prev { left: max(.65rem, 5vw, env(safe-area-inset-left)); }
