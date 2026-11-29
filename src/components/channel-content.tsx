@@ -1,42 +1,6 @@
 import Image from "next/image";
-import { youtubePlaylistId, type Personal, type Work } from "@/lib/channel-data";
+import { youtubePlaylistId, type Personal } from "@/lib/channel-data";
 import { ChannelPlaylist } from "./channel-playlist";
-import { buttonVariants } from "./ui/button";
-
-export function WorkContent({ work }: { work: Work }) {
-  return (
-    <article className="site-wrap channel-page work-channel">
-      <header className="channel-heading">
-        <h1>Work</h1>
-        {work.introduction && <p>{work.introduction}</p>}
-        {work.cv
-          ? <a className={buttonVariants()} href={work.cv.href}>{work.cv.label}</a>
-          : <p className="channel-placeholder">CV update coming soon.</p>}
-      </header>
-      <section className="channel-section">
-        <h2>How I work</h2>
-        <div className="channel-copy">
-          {work.approach.length
-            ? work.approach.map(line => <p key={line}>{line}</p>)
-            : <p className="channel-placeholder">Working approach coming soon.</p>}
-        </div>
-      </section>
-      <section className="channel-section">
-        <h2>Education</h2>
-        {work.education.length ? (
-          <ul className="channel-copy channel-education" role="list">
-            {work.education.map(item => (
-              <li key={item.school + item.qualification}>
-                <h3>{item.qualification}</h3>
-                <p>{item.school}{item.period && <> · {item.period}</>}</p>
-              </li>
-            ))}
-          </ul>
-        ) : <p className="channel-copy channel-placeholder">Education details coming soon.</p>}
-      </section>
-    </article>
-  );
-}
 
 export function PersonalContent({ personal }: { personal: Personal }) {
   const playlistId = personal.playlist && youtubePlaylistId(personal.playlist);

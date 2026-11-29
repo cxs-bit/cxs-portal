@@ -1,27 +1,7 @@
 import type * as Three from "three";
-import { posterStaggerMs, type WallPoster } from "../lib/wall-posters";
+import { posterReflowDelay, posterStaggerMs, wallSlotLimit, wallSlots, type WallPosition, type WallPoster } from "../lib/wall-posters";
 
-// Positions are in sleeve widths, measured up from the floor.
-const sleeves = [
-  [-0.70, 2.63, -2], [0.42, 2.61, 1],
-  [-1.71, 2.58, 3], [1.44, 2.66, -2],
-  [-2.74, 2.55, 1], [2.52, 2.58, -3],
-  [-1.30, 1.62, -2], [1.54, 1.59, 2],
-  [-2.35, 1.54, 1], [2.58, 1.56, -1],
-  [-3.36, 1.58, -3], [3.60, 1.59, 2],
-  [-1.88, 0.54, 2], [1.44, 0.54, -2],
-  [-2.92, 0.57, -1], [2.48, 0.53, 1],
-] as const;
-
-const portfolioPositions = [
-  [-0.93, 2.69, -2], [0.86, 2.63, 1],
-  [-2.42, 2.54, 2], [2.32, 2.59, -1],
-  [-1.63, 1.55, -1], [1.68, 1.51, 2],
-  [-2.74, 1.55, 1], [2.81, 1.51, -1],
-  ...sleeves.slice(10, 12),
-  [-3.62, 2.63, 2], [3.48, 2.61, 1],
-  ...sleeves.slice(12),
-] as const;
+const dimmedPaper = 0.68; // Linear-light multiplier for a subtle reduction on screen.
 
 const paperColors = [
   ["#d8ad67", "#453c38", "#fbebce"],
@@ -36,6 +16,10 @@ type PosterMesh = {
   ink: CanvasRenderingContext2D;
   texture: Three.CanvasTexture;
   poster: WallPoster;
+  width: number;
+  angle: number;
+  emphasis: number;
+  brightness: number;
   displayedImage?: string;
   request?: { controller: AbortController; signal: AbortSignal; url: string; done: Promise<void> };
 };
@@ -136,29 +120,75 @@ function drawArtwork(ink: CanvasRenderingContext2D, poster: WallPoster, image: A
 
 type WallMesh = PosterMesh["mesh"];
 type PosterFade = { from: number; to: 0 | 1; delay: number; start?: number };
+type Slot = WallPosition & { z: number; angle: number };
+type PosterSlide = { from: Slot; to: Slot; delay: number; start?: number };
+
+function sameSlot(a: Slot, b: Slot) {
+  return a.x === b.x && a.y === b.y && a.z === b.z && a.angle === b.angle;
+}
 
 export function createRecordWall(THREE: typeof Three, motionAllowed: boolean) {
   const wall = new THREE.Group();
   const geometry = new THREE.PlaneGeometry(1, 1);
+  const paperTint = new THREE.Color(0xd4cdc5);
+  const defaultPositions = new Map<WallMesh, WallPosition>();
+  let inspectedId: string | null = null;
   const cache = new Map<string, PosterMesh>();
   const fades = new Map<WallMesh, PosterFade>();
+  const slides = new Map<PosterMesh, PosterSlide>();
   let selectable: WallMesh[] = [];
-  let fadeFrame: number | undefined;
+  let entries: PosterMesh[] = [];
+  let slots: Slot[] = [];
+  let insertion: { id: string; index: number } | undefined;
+  let animationFrame: number | undefined;
   let disposed = false;
   let revision = 0;
   let artworkChanged = false;
 
   function createPoster(poster: WallPoster): PosterMesh {
     const canvas = document.createElement("canvas");
-    canvas.width = poster.kind === "project" ? 640 : poster.kind === "portrait" ? 408 : 256;
-    canvas.height = poster.kind === "project" ? 384 : poster.kind === "portrait" ? 512 : 256;
+    const squareSize = isSleeve(poster) ? 512 : 256;
+    canvas.width = poster.kind === "project" ? 640 : poster.kind === "portrait" ? 408 : squareSize;
+    canvas.height = poster.kind === "project" ? 384 : poster.kind === "portrait" ? 512 : squareSize;
     const ink = canvas.getContext("2d")!;
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
-    const material = new THREE.MeshBasicMaterial({ map: texture, color: 0xd4cdc5, toneMapped: false });
+    const material = new THREE.MeshBasicMaterial({ map: texture, color: paperTint, toneMapped: false });
     const mesh = new THREE.Mesh(geometry, material);
     drawFallback(ink, poster);
-    return { mesh, ink, texture, poster };
+    const width = poster.kind === "project" ? 1.58 : poster.kind === "portrait" ? 1.24 : 1;
+    return { mesh, ink, texture, poster, width, angle: 0, emphasis: 0, brightness: 1 };
+  }
+
+  function applyPose(entry: PosterMesh) {
+    const { mesh, ink, angle, emphasis, brightness } = entry;
+    const width = entry.width * (1 + 0.055 * emphasis);
+    mesh.scale.set(width, width * ink.canvas.height / ink.canvas.width, 1);
+    mesh.rotation.z = angle + Math.sign(angle) * THREE.MathUtils.degToRad(2) * emphasis;
+    mesh.material.color.copy(paperTint).multiplyScalar(brightness);
+  }
+
+  // The cabinet and posters share the inspection animation's eased progress.
+  function inspect(id: string | null) {
+    inspectedId = id;
+    const changes: Array<(progress: number) => void> = [];
+    for (const entry of cache.values()) {
+      if (entry.mesh.parent !== wall) continue;
+      const active = id !== null && entry.poster.id === id;
+      const emphasis = active && motionAllowed ? 1 : 0;
+      const brightness = id && !active ? dimmedPaper : 1;
+      if (entry.emphasis !== emphasis || entry.brightness !== brightness) {
+        const fromEmphasis = entry.emphasis;
+        const fromBrightness = entry.brightness;
+        changes.push(progress => {
+          entry.emphasis = THREE.MathUtils.lerp(fromEmphasis, emphasis, progress);
+          entry.brightness = THREE.MathUtils.lerp(fromBrightness, brightness, progress);
+          applyPose(entry);
+        });
+      }
+    }
+    if (!changes.length) return;
+    return (progress: number) => changes.forEach(change => change(progress));
   }
 
   function loadPoster(entry: PosterMesh, url: string, signal: AbortSignal) {
@@ -202,7 +232,7 @@ export function createRecordWall(THREE: typeof Three, motionAllowed: boolean) {
 
   function trimCache() {
     for (const [key, entry] of cache) {
-      if (cache.size <= sleeves.length * 2) break;
+      if (cache.size <= wallSlotLimit * 2) break;
       if (!entry.mesh.parent) {
         release(entry);
         cache.delete(key);
@@ -225,10 +255,27 @@ export function createRecordWall(THREE: typeof Three, motionAllowed: boolean) {
     fades.set(mesh, { from: material.opacity, to, delay: index * posterStaggerMs / (to ? 1 : 2) });
   }
 
-  function playFades(redraw: () => void) {
-    if (!fades.size || fadeFrame !== undefined) return;
+  function moveToSlot(entry: PosterMesh, slot: Slot, animate: boolean, delay = 0) {
+    const { x, y, z } = entry.mesh.position;
+    const from = { x, y, z, angle: entry.angle };
+    if (sameSlot(from, slot)) return slides.delete(entry);
+    if (motionAllowed && animate) {
+      const current = slides.get(entry);
+      if (current && sameSlot(current.to, slot)) return false;
+      slides.set(entry, { from, to: slot, delay });
+    } else {
+      slides.delete(entry);
+      entry.mesh.position.set(slot.x, slot.y, slot.z);
+      entry.angle = slot.angle;
+      applyPose(entry);
+    }
+    return true;
+  }
+
+  function playAnimations(redraw: () => void) {
+    if ((!fades.size && !slides.size) || animationFrame !== undefined) return;
     function tick(now: number) {
-      fadeFrame = undefined;
+      animationFrame = undefined;
       for (const [mesh, transition] of fades) {
         transition.start ??= now + transition.delay;
         const progress = THREE.MathUtils.smoothstep(now - transition.start, 0, transition.to ? 300 : 150);
@@ -240,21 +287,99 @@ export function createRecordWall(THREE: typeof Three, motionAllowed: boolean) {
           if (transition.to === 0) wall.remove(mesh);
         }
       }
+      for (const [entry, transition] of slides) {
+        const { from, to } = transition;
+        transition.start ??= now + transition.delay;
+        if (now < transition.start) continue;
+        const progress = THREE.MathUtils.smoothstep(now - transition.start, 0, 220);
+        if (progress === 1) {
+          moveToSlot(entry, to, false);
+          continue;
+        }
+        const lerp = THREE.MathUtils.lerp;
+        entry.mesh.position.set(
+          lerp(from.x, to.x, progress),
+          lerp(from.y, to.y, progress),
+          lerp(from.z, to.z, progress),
+        );
+        entry.angle = lerp(from.angle, to.angle, progress);
+        applyPose(entry);
+      }
       redraw();
-      if (fades.size) fadeFrame = requestAnimationFrame(tick);
+      if (fades.size || slides.size) animationFrame = requestAnimationFrame(tick);
       else trimCache();
     }
-    fadeFrame = requestAnimationFrame(tick);
+    animationFrame = requestAnimationFrame(tick);
   }
 
-  async function setPosters(posters: readonly WallPoster[], signal: AbortSignal, redraw: () => void) {
+  function settleInsertion(from: number, to: number, dragging: boolean, redraw: () => void) {
+    const gap = insertion?.index ?? from;
+    const order = entries.slice();
+    const [held] = order.splice(from, 1);
+    order.splice(to, 0, held);
+    order.forEach((entry, index) => {
+      if (dragging && entry === held) {
+        slides.delete(entry);
+        entry.mesh.position.z = slots[slots.length - 1].z + 0.035;
+      } else {
+        moveToSlot(entry, slots[index], true, entry === held ? 0 : posterReflowDelay(Math.abs(index - gap)));
+      }
+    });
+    playAnimations(redraw);
+    redraw();
+  }
+
+  function previewInsertion(id: string, x: number, y: number, redraw: () => void) {
+    const from = entries.findIndex(entry => entry.poster.id === id);
+    if (entries.length < 2 || from < 0) return id;
+    // Break ties in favor of the previous preview to keep slot boundaries stable.
+    let to = insertion?.id === id ? insertion.index : from;
+    const distanceTo = (slot: Slot) => (slot.x - x) ** 2 + (slot.y - y) ** 2;
+    let nearest = distanceTo(slots[to]);
+    slots.forEach((slot, index) => {
+      const distance = distanceTo(slot);
+      if (distance < nearest) {
+        nearest = distance;
+        to = index;
+      }
+    });
+    if (insertion?.id === id && insertion.index === to) {
+      redraw();
+    } else {
+      settleInsertion(from, to, true, redraw);
+      insertion = { id, index: to };
+    }
+    return entries[to].poster.id;
+  }
+
+  function endInsertion(id: string, commit: boolean, redraw: () => void) {
+    const from = entries.findIndex(entry => entry.poster.id === id);
+    if (entries.length < 2 || from < 0 || insertion?.id !== id) return id;
+    const to = commit ? insertion.index : from;
+    settleInsertion(from, to, false, redraw);
+    insertion = undefined;
+    return entries[to].poster.id;
+  }
+
+  async function setPosters(
+    posters: readonly WallPoster[],
+    signal: AbortSignal,
+    redraw: () => void,
+    positions: Readonly<Record<string, WallPosition>> = {},
+  ) {
     if (disposed || signal.aborted) return;
     const current = ++revision;
-    const visible = posters.slice(0, sleeves.length);
-    const records = visible.every(isSleeve);
+    const visible = posters.slice(0, wallSlotLimit);
+    const layout = wallSlots(visible);
+    if (!visible.some(poster => poster.id === inspectedId)) inspectedId = null;
     const previous = selectable;
     const mounted = new Set<WallMesh>();
+    insertion = undefined;
+    slots = [];
+    const nextEntries: PosterMesh[] = [];
+    defaultPositions.clear();
     let changed = false;
+    let moved = 0;
     const loads = visible.map((poster, index) => {
       const key = `${poster.kind}:${poster.id}`;
       const entry = cache.get(key) ?? createPoster(poster);
@@ -272,26 +397,32 @@ export function createRecordWall(THREE: typeof Three, motionAllowed: boolean) {
       }
       entry.poster = poster;
 
-      const { mesh, ink } = entry;
-      const [x, y, angle] = poster.kind === "portrait" && visible.length === 1
-        ? [-1.12, 2.63, -3]
-        : (records ? sleeves : portfolioPositions)[index];
-      const width = poster.kind === "project" ? 1.58 : poster.kind === "portrait" ? 1.24 : 1;
-      const rotation = THREE.MathUtils.degToRad(angle);
-      if (mesh.parent !== wall) {
+      const { mesh } = entry;
+      const [defaultX, defaultY, angle] = layout[index];
+      const slot = {
+        x: defaultX, y: defaultY, z: index * 0.002, angle: THREE.MathUtils.degToRad(angle),
+      };
+      const saved = visible.length === 1 && Object.hasOwn(positions, poster.id)
+        ? positions[poster.id]
+        : undefined;
+      slots.push(slot);
+      nextEntries.push(entry);
+      defaultPositions.set(mesh, { x: defaultX, y: defaultY });
+      const wasMounted = mesh.parent === wall;
+      if (!wasMounted) {
+        entry.emphasis = 0;
+        entry.brightness = inspectedId && inspectedId !== poster.id ? dimmedPaper : 1;
         mesh.material.opacity = 0;
         wall.add(mesh);
         fade(mesh, 1, index);
         changed = true;
       }
       if (fades.get(mesh)?.to === 0) fade(mesh, 1, index);
-      const z = index * 0.002;
-      if (mesh.position.x !== x || mesh.position.y !== y || mesh.position.z !== z || mesh.rotation.z !== rotation) {
-        mesh.position.set(x, y, z);
-        mesh.rotation.z = rotation;
+      if (moveToSlot(entry, saved ? { ...slot, ...saved } : slot, wasMounted && !saved, posterReflowDelay(moved))) {
+        if (wasMounted) moved++;
         changed = true;
       }
-      mesh.scale.set(width, width * ink.canvas.height / ink.canvas.width, 1);
+      applyPose(entry);
       mesh.userData.posterId = poster.id;
       mounted.add(mesh);
 
@@ -299,6 +430,7 @@ export function createRecordWall(THREE: typeof Three, motionAllowed: boolean) {
     });
 
     selectable = [...mounted];
+    entries = nextEntries;
     previous.forEach((mesh, index) => {
       if (!mounted.has(mesh)) {
         fade(mesh, 0, index);
@@ -306,10 +438,13 @@ export function createRecordWall(THREE: typeof Three, motionAllowed: boolean) {
       }
     });
     for (const entry of cache.values()) {
-      if (!mounted.has(entry.mesh)) entry.request?.controller.abort();
+      if (!mounted.has(entry.mesh)) {
+        slides.delete(entry);
+        entry.request?.controller.abort();
+      }
     }
     trimCache();
-    playFades(redraw);
+    playAnimations(redraw);
     if (changed || artworkChanged) {
       artworkChanged = false;
       redraw();
@@ -321,6 +456,13 @@ export function createRecordWall(THREE: typeof Three, motionAllowed: boolean) {
     }
   }
 
+  function movable(id: string) {
+    const mesh = selectable.find(item => item.userData.posterId === id);
+    if (!mesh) return null;
+    const origin = defaultPositions.get(mesh);
+    return origin ? { mesh, origin } : null;
+  }
+
   function pick(ray: Three.Raycaster) {
     wall.updateWorldMatrix(true, true);
     const hit = ray.intersectObjects<WallMesh>(selectable, false).find(({object}) => object.material.opacity > 0);
@@ -329,13 +471,18 @@ export function createRecordWall(THREE: typeof Three, motionAllowed: boolean) {
 
   function dispose() {
     disposed = true;
-    if (fadeFrame !== undefined) cancelAnimationFrame(fadeFrame);
+    if (animationFrame !== undefined) cancelAnimationFrame(animationFrame);
     fades.clear();
+    slides.clear();
+    entries = [];
+    slots = [];
+    insertion = undefined;
     selectable = [];
+    defaultPositions.clear();
     wall.clear();
     cache.forEach(release);
     cache.clear();
     geometry.dispose();
   }
-  return { wall, setPosters, pick, dispose };
+  return { wall, setPosters, inspect, pick, movable, previewInsertion, endInsertion, dispose };
 }

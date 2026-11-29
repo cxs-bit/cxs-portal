@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ChannelArrival } from "@/components/channel-arrival";
-import { WorkContent, PersonalContent } from "@/components/channel-content";
+import { PersonalContent } from "@/components/channel-content";
 import { PortfolioContent } from "@/components/portfolio-content";
 import { channels } from "@/lib/channel-catalog";
 import { getPublishedChannels, getVisibleChannels } from "@/lib/channels";
@@ -12,13 +12,13 @@ type Props = { params: Promise<{ channel: string }> };
 async function destination({ params }: Props) {
   const { channel: id } = await params;
   const channel = channels.find(item => item.id === id);
-  if (!channel || (channel.id !== "portfolio" && !(await getVisibleChannels())[channel.id])) notFound();
+  if (!channel || (channel.id !== "work" && !(await getVisibleChannels())[channel.id])) notFound();
   return channel;
 }
 
 export async function generateMetadata(props: Props): Promise<Metadata> {
   const channel = await destination(props);
-  const draft = channel.id !== "portfolio" && !(await getPublishedChannels())[channel.id];
+  const draft = channel.id !== "work" && !(await getPublishedChannels())[channel.id];
   return {
     title: channel.name, description: channel.description, alternates: { canonical: channel.href },
     ...(draft ? { robots: { index: false, follow: false } } : {}),
@@ -29,11 +29,10 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
 
 export default async function ChannelPage(props: Props) {
   const active = await destination(props);
-  const { work, personal } = await getVisibleChannels();
+  const { personal } = await getVisibleChannels();
   return <>
     <ChannelArrival />
-    {active.id === "portfolio" && <PortfolioContent />}
-    {active.id === "work" && work && <WorkContent work={work} />}
+    {active.id === "work" && <PortfolioContent />}
     {active.id === "personal" && personal && <PersonalContent personal={personal} />}
   </>;
 }

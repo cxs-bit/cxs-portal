@@ -25,7 +25,7 @@ export const metadata: Metadata = {
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const visible = await getVisibleChannels();
-  const available = channels.filter(channel => channel.id === "portfolio" || visible[channel.id]);
+  const available = channels.filter(channel => channel.id === "work" || visible[channel.id]);
   return (
     <html lang="en" className="dark">
       <body>

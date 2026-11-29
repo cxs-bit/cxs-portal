@@ -8,7 +8,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   if (!indexable) return [];
   const posts = await listPublishedPosts();
   const published = await getPublishedChannels();
-  const destinations = channels.filter(item => item.id === "portfolio" || published[item.id]);
+  const destinations = channels.filter(item => item.id === "work" || published[item.id]);
   return [
     ...["/", "/projects", "/blog", ...destinations.map(item => item.href), ...projects.map(({ href }) => href).filter((href) => href.startsWith("/") && !href.startsWith("//"))]
       .map((path) => ({ url: new URL(path, siteUrl).href })),
