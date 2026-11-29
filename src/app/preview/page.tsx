@@ -19,7 +19,7 @@ export default async function PreviewPage() {
       </header>
       {authenticated ? (
         <>
-          <Link className="text-link" href="/?tune=portfolio">Open the TV shop with draft channels</Link>
+          <Link className="text-link" href="/?tune=work">Open the TV shop with draft channels</Link>
           <PostList posts={await listDrafts()} preview />
           <form className="preview-form" action={async () => {
             "use server";

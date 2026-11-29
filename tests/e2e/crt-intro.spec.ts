@@ -12,6 +12,7 @@ test("opens deep links and repeat visits without fetching the TV model", async (
   await expect(page.locator("#contact")).toBeInViewport();
   await expect(page.getByText("Tuning in…", { exact: true })).toBeHidden();
   await page.goto("/portfolio#contact");
+  await expect(page).toHaveURL("/work#contact");
   await expect(page.locator("#contact")).toBeInViewport();
   await expect(page.getByText("Tuning in…", { exact: true })).toBeHidden();
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem("cxs-crt-intro-seen"))).toBe("1");
@@ -33,13 +34,13 @@ test("bypasses the TV preloader on a fresh visit with reduced motion", async ({ 
   await page.goto("/");
   await expect(page.locator("#portfolio-page")).toHaveAttribute("data-crt-intro", "static");
   await expect(page.getByText("Tuning in…", { exact: true })).toBeHidden();
-  await expect(page.getByRole("link", { name: "Skip to portfolio" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Skip to Work" })).toHaveCount(0);
   expect(models).toBe(0);
 });
 
 test("returns keyboard access to the page if the TV loses its graphics context", async ({ page, browserName }) => {
   test.skip(browserName !== "chromium", "Uses Chromium's software WebGL renderer.");
-  await page.goto("/?tune=portfolio");
+  await page.goto("/?tune=work");
   await expect(page.getByRole("dialog", { name: "TV channel selector" })).toBeVisible({ timeout: 20000 });
   await page.locator(".crt-intro-stage canvas").evaluate(canvas => canvas.dispatchEvent(new Event("webglcontextlost")));
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -52,29 +53,28 @@ test("allows keyboard entry and remembers it for the session", async ({ page, br
   test.slow(); // Includes two complete typing cycles after the animated handoff.
   test.skip(browserName !== "chromium", "This test uses Chromium's software WebGL renderer.");
   await page.goto("/");
-  const enter = page.getByRole("button", { name: "Enter Portfolio" });
+  const enter = page.getByRole("button", { name: "Enter Work" });
   await expect(enter).toBeVisible({ timeout: 20000 });
+  await expect(page.locator(".crt-intro-controls button")).toHaveText(["Explore wall"]);
   await expect(enter).toBeFocused();
   await expect(page.locator(".site-card-nav")).toBeHidden();
   await page.keyboard.press("Control+k");
   await expect(page.locator(".nav-search")).toHaveAttribute("aria-expanded", "false");
   await expect(enter).toBeFocused();
-  const power = page.getByRole("button", { name: /(?:Click|Tap) to turn ON\/OFF/ });
-  await expect(power).toHaveAttribute("aria-pressed", "true");
-  const label = power.locator(".crt-power-label");
-  const labelBounds = (await label.boundingBox())!;
-  const tvBounds = (await power.boundingBox())!;
-  expect(labelBounds.y + labelBounds.height).toBeLessThan(tvBounds.y);
+  const power = page.getByRole("switch", { name: "TV power" });
+  await expect(power).toBeChecked();
   await power.click();
-  await expect(power).toHaveAttribute("aria-pressed", "false");
+  await expect(power).not.toBeChecked();
   await page.keyboard.press("Space");
-  await expect(power).toHaveAttribute("aria-pressed", "true");
+  await expect(power).toBeChecked();
   await page.keyboard.press("Space");
-  await expect(power).toHaveAttribute("aria-pressed", "false");
+  await expect(power).not.toBeChecked();
+  await expect(enter).toBeDisabled();
+  await page.keyboard.press("Space");
   await page.keyboard.press("Tab");
   await expect(enter).toBeFocused();
   await page.keyboard.press("Enter");
-  const heading = page.getByRole("heading", { name: "Building for the web Showing the work" });
+  const heading = page.locator("#hero-title");
   const cursor = heading.locator(".text-type__cursor");
   await expect(heading).toBeVisible();
   await expect(cursor).toBeVisible();
@@ -113,10 +113,45 @@ test("allows keyboard entry and remembers it for the session", async ({ page, br
   await expect(page.locator("#contact")).toBeInViewport();
   await expect(page.getByText("Tuning in…", { exact: true })).toBeHidden();
   await page.goBack({ waitUntil: "commit" });
-  await expect(page).toHaveURL(/\/portfolio#featured-work$/);
+  await expect(page).toHaveURL(/\/work#featured-work$/);
   await expect.poll(async () => Math.abs(await featureTop() - previousTop)).toBeLessThan(2);
   await page.reload();
   await expect(enter).toHaveCount(0);
+});
+
+test("enters the tuned channel from the glass while the TV is on", async ({ page, browserName, isMobile }) => {
+  test.skip(browserName !== "chromium", "Uses Chromium's software WebGL renderer.");
+  await page.goto("/?tune=work");
+  const intro = page.getByRole("dialog", { name: "TV channel selector" });
+  const power = intro.getByRole("switch", { name: "TV power" });
+  await expect(intro.getByRole("button", { name: "Enter Work" })).toBeVisible({ timeout: 20000 });
+  const glass = (await intro.locator(".crt-glass-shutter").boundingBox())!;
+  const x = glass.x + glass.width / 2;
+  const y = glass.y + glass.height / 2;
+  const tapGlass = () => isMobile ? page.touchscreen.tap(x, y) : page.mouse.click(x, y);
+
+  await power.click();
+  await expect(power).not.toBeChecked();
+  await tapGlass();
+  await expect(intro).toBeVisible();
+  await expect(page).toHaveURL("/?tune=work");
+  await power.click();
+  await expect(power).toBeChecked();
+  if (!isMobile) {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 20, y);
+    await page.mouse.up();
+    await expect(intro).toBeVisible();
+    await expect(page).toHaveURL("/?tune=work");
+  }
+  await tapGlass();
+  await expect(page).toHaveURL("/work");
+  await expect(intro).toHaveCount(0);
+  await expect(page.locator("#main")).toBeFocused();
+  await page.goBack();
+  await expect(page).toHaveURL("/?tune=work");
+  await expect(intro.getByRole("button", { name: "Enter Work" })).toBeFocused();
 });
 
 test("scrolls into the page, back into the TV, and into the page again", async ({ page, browserName, isMobile }) => {
@@ -182,7 +217,10 @@ test("scrolls into the page, back into the TV, and into the page again", async (
   await expect(portfolio).toHaveCSS("opacity", "0");
   await expect(logo).toHaveCSS("opacity", "1");
   await expect(intro.getByRole("button", { name: "Skip intro" })).toHaveCount(0);
-  if (isMobile) await intro.getByRole("button", { name: "Enter Portfolio" }).tap();
+  if (isMobile) {
+    const glass = (await intro.locator(".crt-glass-shutter").boundingBox())!;
+    await page.touchscreen.tap(glass.x + glass.width / 2, glass.y + glass.height / 2);
+  }
   else await page.keyboard.press("Escape");
   await expect(intro).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Explore the work" })).toBeVisible();
@@ -202,7 +240,7 @@ async function holdTvModel(page: Page) {
 test("can skip before the application scripts arrive", async ({ page }) => {
   await page.route("**/_next/static/**/*.js", route => route.abort());
   await page.goto("/", { waitUntil: "domcontentloaded" });
-  const skip = page.getByRole("link", { name: "Skip to portfolio" });
+  const skip = page.getByRole("link", { name: "Skip to Work" });
   await expect(skip).toBeVisible();
   await skip.focus();
   await page.keyboard.press("Enter");
@@ -217,8 +255,8 @@ for (const focusSkip of [false, true]) {
     try {
       await page.goto("/", { waitUntil: "domcontentloaded" });
       const status = page.getByRole("status").filter({ hasText: /^Tuning in…$/ });
-      const skip = page.getByRole("link", { name: "Skip to portfolio" });
-      const enter = page.getByRole("button", { name: "Enter Portfolio" });
+      const skip = page.getByRole("link", { name: "Skip to Work" });
+      const enter = page.getByRole("button", { name: "Enter Work" });
       await expect(status).toBeVisible();
       await expect(skip).toBeVisible();
       if (focusSkip) {
@@ -245,7 +283,7 @@ test("skips a pending TV intro and still allows changing channels", async ({ pag
   const release = await holdTvModel(page);
   try {
     await page.goto("/", { waitUntil: "domcontentloaded" });
-    const skip = page.getByRole("link", { name: "Skip to portfolio" });
+    const skip = page.getByRole("link", { name: "Skip to Work" });
     await expect(skip).toBeVisible();
     await skip.focus();
     await page.keyboard.press("Enter");
@@ -263,7 +301,7 @@ test("skips a pending TV intro and still allows changing channels", async ({ pag
       await navigation.getByRole("button", { name: "Menu" }).click();
     }
     await navigation.getByRole("link", { name: "Change channel" }).click();
-    await expect(page.getByRole("button", { name: "Enter Portfolio" })).toBeEnabled({ timeout: 10000 });
+    await expect(page.getByRole("button", { name: "Enter Work" })).toBeEnabled({ timeout: 10000 });
   } finally {
     release("abort");
   }

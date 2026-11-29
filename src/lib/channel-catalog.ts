@@ -1,6 +1,5 @@
 export const channels = [
-  { id: "portfolio", name: "Portfolio", href: "/portfolio", description: "Explore Carlos Sosa’s software projects and devlog." },
-  { id: "work", name: "Work", href: "/work", description: "Carlos Sosa’s working approach, education, and CV." },
+  { id: "work", name: "Work", href: "/work", description: "Explore Carlos Sosa’s software projects and devlog." },
   { id: "personal", name: "Personal", href: "/personal", description: "Favorite songs and the story behind Carlos Sosa’s portfolio." },
 ] as const;
 

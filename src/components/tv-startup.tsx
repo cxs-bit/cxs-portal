@@ -81,7 +81,7 @@ export function TvStartup({ channels }: { channels: readonly string[] }) {
         <span className="tv-startup-line" aria-hidden="true" />
         <p role="status">Tuning in…</p>
       </div>
-      <a className="tv-startup-skip" href="#main">Skip to portfolio</a>
+      <a className="tv-startup-skip" href="#main">Skip to Work</a>
     </dialog>
     <script dangerouslySetInnerHTML={{ __html: bootstrap(channels) }} />
   </>;

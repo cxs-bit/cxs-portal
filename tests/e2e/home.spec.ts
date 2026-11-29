@@ -4,7 +4,7 @@ test.describe("server-rendered homepage", () => {
   test.use({ javaScriptEnabled: false });
 
   test("opens the top navigation and follows a direct link without JavaScript", async ({ page }) => {
-    await page.goto("/portfolio");
+    await page.goto("/work");
     const navigation = page.getByRole("navigation", { name: "Main navigation" });
     const menu = navigation.locator("summary").filter({ hasText: "Menu" });
     const projects = navigation.getByRole("link", { name: "Projects" });
@@ -12,7 +12,7 @@ test.describe("server-rendered homepage", () => {
     await menu.focus();
     await page.keyboard.press("Enter");
     await expect(projects).toBeVisible();
-    await expect(navigation.getByRole("link", { name: "Change channel" })).toHaveAttribute("href", "/?tune=portfolio#channels");
+    await expect(navigation.getByRole("link", { name: "Change channel" })).toHaveAttribute("href", "/?tune=work#channels");
     await projects.click();
     await expect(page).toHaveURL("/projects");
     await menu.click();

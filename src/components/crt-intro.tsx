@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useRef, use
 import { createPortal } from "react-dom";
 import type Lenis from "lenis";
 import { usePathname, useRouter } from "next/navigation";
-import { ArrowLeft01Icon, ArrowRight01Icon } from "@hugeicons/core-free-icons";
+import { PowerIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { channels, type ChannelId } from "@/lib/channel-catalog";
 import { rememberChannelVisit, tvSessionKey } from "@/lib/tv-session";
@@ -12,7 +12,9 @@ import { ChannelArrival } from "./channel-arrival";
 import { VisitClock } from "./visit-clock";
 import { createRecordWall } from "./tv-record-wall";
 
-import type { WallPoster, WallPosterCatalog } from "@/lib/wall-posters";
+import { useWallLayout } from "./use-wall-layout";
+import type { WallPosition, WallPoster, WallPosterCatalog } from "@/lib/wall-posters";
+import { TvArrowButton } from "./tv-arrow-button";
 import { PosterViewer } from "./poster-viewer";
 import { PosterWall, PosterInfo, useMusicPosters } from "./poster-wall";
 
@@ -32,8 +34,11 @@ export function CrtIntro({ panels, wallPosters }: { panels: Record<ChannelId, Re
   const available = channels.filter(item => panels[item.id]);
   const direct = available.find(item => item.href === pathname);
   const [enteredFromShop, setEnteredFromShop] = useState(false);
+  const [hasEntered, setHasEntered] = useState(() => {
+    try { return sessionStorage.getItem(tvSessionKey) === "1"; } catch { return false; }
+  });
   const shopSession = pathname === "/" || (enteredFromShop && Boolean(direct));
-  const [tuned, setTuned] = useState<Tuning>({ id: "portfolio" });
+  const [tuned, setTuned] = useState<Tuning>({ id: "work" });
   const selected = available.find(item => item.id === tuned.id) ?? available[0];
   const position = available.indexOf(selected) + 1;
   const displayed = shopSession ? selected : direct;
@@ -57,12 +62,16 @@ export function CrtIntro({ panels, wallPosters }: { panels: Record<ChannelId, Re
   const [viewerId, setViewerId] = useState<string | null>(null);
   const viewerOpener = useRef<HTMLButtonElement | null>(null);
   const music = useMusicPosters(enabled && inIntro && selected.id === "personal");
-  const posters = selected.id === "personal" ? music.posters : wallPosters[selected.id];
+  const source = selected.id === "personal" ? music.posters : wallPosters[selected.id];
+  const { posters, positions, customized, movePoster, placePoster, reset } = useWallLayout(selected.id, source);
+  const wallPositionsRef = useRef<Readonly<Record<string, WallPosition>>>(positions);
+  const saveWallPosition = useEffectEvent(placePoster);
+  const saveWallOrder = useEffectEvent(movePoster);
   const poster = poweredOn ? posters.find(item => item.id === posterId) : undefined;
   const wallButton = useRef<HTMLButtonElement>(null);
   const wallClose = useRef<HTMLButtonElement>(null);
   const choosePosters = useRef<((items: readonly WallPoster[]) => void) | null>(null);
-  const updateInspection = useRef<(() => void) | null>(null);
+  const updateInspection = useRef<((id: string | null) => void) | null>(null);
 
   function openViewer(id: string, opener: HTMLButtonElement | null) {
     viewerOpener.current = opener;
@@ -103,6 +112,7 @@ export function CrtIntro({ panels, wallPosters }: { panels: Record<ChannelId, Re
   const commitEntry = useEffectEvent(() => {
     if (location.pathname !== "/") return;
     // Save the return tuning on the shop entry, then add exactly one destination.
+    setHasEntered(true);
     setEnteredFromShop(true);
     history.replaceState(null, "", "/?tune=" + selected.id);
     router.push(selected.href, { scroll: false });
@@ -170,7 +180,7 @@ export function CrtIntro({ panels, wallPosters }: { panels: Record<ChannelId, Re
     const startup = window.cxsTvStartup;
     const skip = () => {
       const directChannel = channels.find(channel => channel.href === location.pathname);
-      setTuned({ id: directChannel?.id ?? "portfolio" });
+      setTuned({ id: directChannel?.id ?? "work" });
       setUnavailable(true);
     };
     if (startup?.skipped) { skip(); return; }
@@ -297,10 +307,10 @@ export function CrtIntro({ panels, wallPosters }: { panels: Record<ChannelId, Re
               float offset = vUv.x - mix(0.37, 0.54, fall);
               float width = mix(0.035, 0.24, fall);
               float haze = exp(-2.0 * offset * offset / (width * width));
-              float lampGlow = haze * vUv.y * vUv.y * 0.42;
               vec2 wall = (vUv - vec2(0.53, 0.34)) * vec2(3.8, 3.5);
               vec2 edges = min(vUv, 1.0 - vUv);
               float wallEdge = smoothstep(0.0, 0.20, min(edges.x, edges.y));
+              float lampGlow = haze * vUv.y * vUv.y * 0.42 * wallEdge;
               float wallGlow = exp(-dot(wall, wall)) * wallEdge;
               vec3 wallColor = mix(wallTint, signalTint, powered);
               float wallAlpha = wallGlow * mix(0.22, 0.44, powered);
@@ -323,9 +333,8 @@ export function CrtIntro({ panels, wallPosters }: { panels: Record<ChannelId, Re
           depthWrite: false,
         }),
       );
-      shaft.position.copy(center).addScaledVector(normal, -cabinetHeight);
-      shaft.position.y = floor.position.y + cabinetHeight * 1.25;
-      shaft.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
+      // Composite the wall glow before translucent prints during channel fades.
+      shaft.renderOrder = -1;
       scene.add(shaft);
       initialTune();
       const records = createRecordWall(THREE, window.matchMedia(motionQuery).matches);
@@ -442,6 +451,7 @@ export function CrtIntro({ panels, wallPosters }: { panels: Record<ChannelId, Re
         if (power) {
           const available = progress < 0.32;
           sceneElement.dataset.tuning = String(available);
+          if (!canPick()) finishDrag(false);
           if (!available && (document.activeElement === power || document.activeElement?.classList.contains("tv-arrow"))) enterRef.current?.focus({ preventScroll: true });
           power.disabled = !available;
         }
@@ -470,14 +480,21 @@ export function CrtIntro({ panels, wallPosters }: { panels: Record<ChannelId, Re
       };
       let showing: boolean | undefined;
       const ray = new THREE.Raycaster();
-      function posterAt(event: MouseEvent, includeBackground = false) {
+      function aimAt(event: Pick<MouseEvent, "clientX" | "clientY">) {
         const area = stage.getBoundingClientRect();
         ray.setFromCamera(pixel.set((event.clientX - area.left) / area.width * 2 - 1,
           1 - (event.clientY - area.top) / area.height * 2), camera);
+        return area;
+      }
+      function sceneHitAt(event: MouseEvent) {
+        const area = aimAt(event);
         const hit = records.pick(ray);
-        const obstruction = hit || includeBackground ? ray.intersectObject(gltf.scene, true)[0] : undefined;
-        return { poster: hit && (!obstruction || hit.distance < obstruction.distance) ? hit.id : null,
-          wall: !obstruction && event.clientY < area.top + area.height * 0.74 };
+        const cabinetHit = ray.intersectObject(gltf.scene, true)[0];
+        return {
+          poster: hit && (!cabinetHit || hit.distance < cabinetHit.distance) ? hit.id : null,
+          glass: cabinetHit?.object === screen,
+          wall: !cabinetHit && event.clientY < area.top + area.height * 0.74,
+        };
       }
       const canPick = () => showing && sceneElement.dataset.tuning === "true"
         && sceneElement.dataset.powered === "true" && sceneElement.dataset.wall !== "true";
@@ -491,50 +508,253 @@ export function CrtIntro({ panels, wallPosters }: { panels: Record<ChannelId, Re
         stage.style.cursor = "";
         setPosterId(null);
       };
+      let currentPosters: readonly WallPoster[] = [];
+      type MovablePoster = NonNullable<ReturnType<typeof records.movable>>;
+      let drag: {
+        id: string; pointer: number; type: string; capture: Element;
+        startX: number; startY: number; x: number; y: number;
+        offsetX: number; offsetY: number; active: boolean; mesh: MovablePoster["mesh"];
+      } | null = null;
+      let suppressClick = false;
+      let glassPress: { pointer: number; x: number; y: number; tolerance: number } | null = null;
+      let glassTap = false;
+      const movedFromGlass = (event: PointerEvent) => glassPress
+        && Math.hypot(event.clientX - glassPress.x, event.clientY - glassPress.y) >= glassPress.tolerance;
+      const wallPlane = new THREE.Plane();
+      const normalOnWall = new THREE.Vector3();
+      const pointOnWall = new THREE.Vector3();
+      const sample = new THREE.Vector3();
+      const restingCamera = camera.clone();
+      const redrawWall = () => {
+        if (showing && !document.hidden) renderer.render(scene, camera);
+      };
+
+      function pointerOnWall(event: PointerEvent, mesh: MovablePoster["mesh"]) {
+        aimAt(event);
+        records.wall.updateWorldMatrix(true, false);
+        records.wall.getWorldDirection(normalOnWall);
+        records.wall.localToWorld(pointOnWall.set(0, 0, mesh.position.z));
+        wallPlane.setFromNormalAndCoplanarPoint(normalOnWall, pointOnWall);
+        if (!ray.ray.intersectPlane(wallPlane, pointOnWall)) return null;
+        return records.wall.worldToLocal(pointOnWall);
+      }
+
+      function reachable(mesh: MovablePoster["mesh"], view = camera) {
+        mesh.updateWorldMatrix(true, false);
+        let visible = 0;
+        // Leave enough exposed artwork to grab again, including partly obscured prints.
+        for (const x of [-0.34, 0, 0.34]) {
+          for (const y of [-0.34, 0, 0.34]) {
+            mesh.localToWorld(sample.set(x, y, 0));
+            const distance = view.position.distanceTo(sample);
+            sample.project(view);
+            if (Math.abs(sample.x) > 0.96 || Math.abs(sample.y) > 0.96 || Math.abs(sample.z) > 1) continue;
+            ray.setFromCamera(pixel.set(sample.x, sample.y), view);
+            const obstruction = ray.intersectObject(gltf.scene, true)[0];
+            if (obstruction && obstruction.distance < distance) continue;
+            const hit = records.pick(ray);
+            if ((!hit || hit.id === mesh.userData.posterId || hit.distance >= distance - 0.00001) && ++visible === 3) return true;
+          }
+        }
+        return false;
+      }
+
+      function finishDrag(commit: boolean, release?: PointerEvent) {
+        if (!drag) return;
+        const { pointer, capture, active, mesh, id, x, y } = drag;
+        drag = null;
+        if (capture.hasPointerCapture(pointer)) capture.releasePointerCapture(pointer);
+        if (!active) return;
+        stage.style.cursor = "";
+        if (currentPosters.length > 1) {
+          let accept = false;
+          if (commit && release && canPick()) {
+            const area = aimAt(release);
+            accept = release.clientX >= area.left && release.clientX <= area.right
+              && release.clientY >= area.top && release.clientY <= area.bottom
+              && !ray.intersectObject(gltf.scene, true)[0];
+          }
+          const target = records.endInsertion(id, accept, redrawWall);
+          if (accept && target !== id) saveWallOrder(id, target);
+          return;
+        }
+        if (commit && canPick() && (x !== mesh.position.x || y !== mesh.position.y)
+          && reachable(mesh) && reachable(mesh, restingCamera)) {
+          saveWallPosition(id, { x: mesh.position.x, y: mesh.position.y });
+        } else {
+          mesh.position.setX(x).setY(y);
+          redrawWall();
+        }
+      }
+
+      const onDown = (event: PointerEvent) => {
+        if (drag || !event.isPrimary || event.button !== 0) return;
+        suppressClick = false;
+        glassPress = null;
+        glassTap = false;
+        if (!canPick() || !(event.target instanceof Element)) return;
+        const capture = event.target;
+        if (!stage.contains(capture)) return;
+        const held = heldPoster(event);
+        const hit = held ? null : sceneHitAt(event);
+        const id = held ?? hit?.poster;
+        if (!id && hit?.glass) {
+          glassPress = { pointer: event.pointerId, x: event.clientX, y: event.clientY, tolerance: event.pointerType === "touch" ? 9 : 5 };
+        }
+        const item = id && records.movable(id);
+        if (!id || !item) return;
+        const { mesh } = item;
+        const point = pointerOnWall(event, mesh);
+        if (!point) return;
+        capture.setPointerCapture(event.pointerId);
+        drag = {
+          id, pointer: event.pointerId, type: event.pointerType, capture,
+          startX: event.clientX, startY: event.clientY,
+          x: mesh.position.x, y: mesh.position.y,
+          offsetX: mesh.position.x - point.x, offsetY: mesh.position.y - point.y,
+          active: false, mesh,
+        };
+      };
+      const onTouchStart = (event: TouchEvent) => {
+        // Cancelling only poster touches allows native scroll on the rest of the canvas.
+        if (drag?.type !== "touch") return;
+        if (event.touches.length > 1) finishDrag(false);
+        else if (event.cancelable) event.preventDefault();
+      };
+      function moveDrag(event: PointerEvent) {
+        if (!drag || drag.pointer !== event.pointerId) return;
+        if (!canPick()) { finishDrag(false); return; }
+        if (!drag.active) {
+          if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < (drag.type === "touch" ? 9 : 5)) return;
+          drag.active = true;
+          suppressClick = true;
+          clearHover();
+          stage.style.cursor = "grabbing";
+        }
+        const { mesh, offsetX, offsetY } = drag;
+        const point = pointerOnWall(event, mesh);
+        if (!point) return;
+        const cosine = Math.abs(Math.cos(mesh.rotation.z));
+        const sine = Math.abs(Math.sin(mesh.rotation.z));
+        const halfWidth = (mesh.scale.x * cosine + mesh.scale.y * sine) / 2;
+        const halfHeight = (mesh.scale.x * sine + mesh.scale.y * cosine) / 2;
+        mesh.position.x = THREE.MathUtils.clamp(point.x + offsetX, -4.25 + halfWidth, 4.25 - halfWidth);
+        mesh.position.y = THREE.MathUtils.clamp(point.y + offsetY, halfHeight, 3.65 - halfHeight);
+        if (currentPosters.length > 1) records.previewInsertion(drag.id, mesh.position.x, mesh.position.y, redrawWall);
+        else redrawWall();
+      }
       const onPoint = (e: PointerEvent) => {
+        if (glassPress?.pointer === e.pointerId && movedFromGlass(e)) glassPress = null;
+        if (drag) { moveDrag(e); return; }
         if (!canPick() || e.pointerType !== "mouse") return;
         const target = e.target as Element;
-        if (target.closest(".crt-intro-stage, .crt-power") && heldPoster(e)) return;
-        const poster = stage.contains(target) ? posterAt(e).poster : null;
+        const onStage = stage.contains(target);
+        if (onStage && heldPoster(e)) return;
+        const hit = onStage ? sceneHitAt(e) : null;
+        const poster = hit?.poster ?? null;
         hoverPoint = poster ? { id: poster, x: e.clientX, y: e.clientY } : null;
-        stage.style.cursor = poster ? "pointer" : "";
+        stage.style.cursor = poster ? "grab" : hit?.glass ? "pointer" : "";
         setPosterId(poster);
       };
       const onLeave = (e: PointerEvent) => {
-        if (e.pointerType === "mouse" && canPick()) clearHover();
+        if (!drag && e.pointerType === "mouse" && canPick()) clearHover();
+      };
+      const onUp = (event: PointerEvent) => {
+        if (glassPress?.pointer === event.pointerId) {
+          glassTap = !movedFromGlass(event);
+          glassPress = null;
+        }
+        if (!drag || drag.pointer !== event.pointerId) return;
+        moveDrag(event);
+        if (!drag) return;
+        const tap = drag.type === "touch" && !drag.active ? drag.id : null;
+        finishDrag(true, event);
+        // The cancelled touchstart suppresses the browser's compatibility click.
+        if (tap) {
+          suppressClick = true;
+          clearHover();
+          openViewer(tap, wallButton.current);
+        }
+      };
+      const onCancel = (event: PointerEvent) => {
+        if (glassPress?.pointer === event.pointerId) glassPress = null;
+        if (drag?.pointer === event.pointerId) finishDrag(false);
+      };
+      const cancelOnEscape = (event: KeyboardEvent) => {
+        if (event.key !== "Escape" || !drag) return;
+        suppressClick = true;
+        finishDrag(false);
+        clearHover();
+        event.preventDefault();
+        event.stopPropagation();
       };
       const onPick = (e: MouseEvent) => {
+        if (suppressClick && e.detail) {
+          suppressClick = false;
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
         if (!canPick() || !e.detail) return;
-        const target = e.target as Element;
-        if (!target.closest(".crt-intro-stage, .crt-power")) return;
+        if (!stage.contains(e.target as Node)) return;
         const held = heldPoster(e);
-        if (!held && !stage.contains(target)) return;
-        const hit = held ? { poster: held, wall: false } : posterAt(e, true);
+        const hit = held ? { poster: held, glass: false, wall: false } : sceneHitAt(e);
         clearHover();
         if (hit.poster) {
           e.stopPropagation();
           openViewer(hit.poster, wallButton.current);
+        } else if (hit.glass && glassTap && !settling) {
+          glassTap = false;
+          settle(0.86);
         } else if (hit.wall) setWallOpen(true);
       };
+      sceneElement.addEventListener("pointerdown", onDown);
       sceneElement.addEventListener("pointermove", onPoint);
       sceneElement.addEventListener("pointerleave", onLeave);
+      sceneElement.addEventListener("pointerup", onUp);
+      sceneElement.addEventListener("pointercancel", onCancel);
+      sceneElement.addEventListener("lostpointercapture", onCancel);
+      sceneElement.addEventListener("touchstart", onTouchStart, { passive: false });
       sceneElement.addEventListener("click", onPick, true);
+      window.addEventListener("keydown", cancelOnEscape, true);
+      function fitSinglePoster() {
+        if (currentPosters.length !== 1) return;
+        restingCamera.copy(camera);
+        restingCamera.position.copy(start);
+        restingCamera.lookAt(startLook);
+        restingCamera.updateMatrixWorld();
+        const { id } = currentPosters[0];
+        if (!Object.hasOwn(wallPositionsRef.current, id)) return;
+        const saved = wallPositionsRef.current[id];
+        const item = records.movable(id);
+        if (!item) return;
+        const { mesh, origin } = item;
+        mesh.position.setX(saved.x).setY(saved.y);
+        if (!reachable(mesh, restingCamera)) mesh.position.setX(origin.x).setY(origin.y);
+      }
       choosePosters.current = items => {
-        void records.setPosters(items, request.signal, () => {
-          if (showing && !document.hidden) renderer.render(scene, camera);
-        });
+        finishDrag(false);
+        currentPosters = items;
+        void records.setPosters(items, request.signal, redrawWall, wallPositionsRef.current);
+        fitSinglePoster();
+        redrawWall();
       };
       let zoomFrame = 0;
-      updateInspection.current = () => {
+      updateInspection.current = id => {
         cancelAnimationFrame(zoomFrame);
         const from = pivot.scale.x;
-        const to = sceneElement.dataset.inspect === "true" && sceneElement.dataset.wall !== "true" ? 1.14 : 1;
+        const to = id ? 1.14 : 1;
+        const updatePosters = records.inspect(id);
         const startTime = performance.now();
         const animate = (now: number) => {
-          const t = from === to ? 1 : Math.min((now - startTime) / 230, 1);
-          pivot.scale.setScalar(THREE.MathUtils.lerp(from, to, THREE.MathUtils.smoothstep(t, 0, 1)));
-          pivot.updateMatrixWorld(true);
-          renderer.shadowMap.needsUpdate = true;
+          const t = from === to && !updatePosters ? 1 : Math.min((now - startTime) / 230, 1);
+          const eased = THREE.MathUtils.smoothstep(t, 0, 1);
+          updatePosters?.(eased);
+          if (from !== to) {
+            pivot.scale.setScalar(THREE.MathUtils.lerp(from, to, eased));
+            pivot.updateMatrixWorld(true);
+            renderer.shadowMap.needsUpdate = true;
+          }
           if (showing) scroll(true);
           if (t < 1) zoomFrame = requestAnimationFrame(animate);
         };
@@ -627,7 +847,7 @@ export function CrtIntro({ panels, wallPosters }: { panels: Record<ChannelId, Re
         if (active !== showing) {
           const wasShowing = showing;
           showing = active;
-          if (!active) { setViewerId(null); setWallOpen(false); setPosterId(null); }
+          if (!active) { finishDrag(false); setViewerId(null); setWallOpen(false); setPosterId(null); }
           returning = backingOut;
           page.classList.toggle("crt-page-preview", active);
           page.inert = active;
@@ -664,6 +884,10 @@ export function CrtIntro({ panels, wallPosters }: { panels: Record<ChannelId, Re
         records.wall.position.y = floor.position.y + cabinetHeight * 0.01;
         records.wall.rotation.y = Math.atan2(wallNormal.x, wallNormal.z);
         records.wall.scale.setScalar(cabinetHeight * (width < 700 ? 0.54 : 0.49));
+        // Keep the entire glow plane parallel to and behind the prints at every aspect ratio.
+        shaft.quaternion.copy(records.wall.quaternion);
+        shaft.position.copy(records.wall.position).addScaledVector(wallNormal, -cabinetHeight * 0.18);
+        shaft.position.y = floor.position.y + cabinetHeight * 1.25;
         // Stop when the glass fills both axes. Traveling farther leaves the
         // visitor scrolling over a full-size page whose links are still inert.
         const halfFov = THREE.MathUtils.degToRad(camera.fov / 2);
@@ -687,7 +911,9 @@ export function CrtIntro({ panels, wallPosters }: { panels: Record<ChannelId, Re
       settleRef.current = settle;
       const onResize = () => {
         const offset = window.scrollY - entry;
+        finishDrag(false);
         resize();
+        fitSinglePoster();
         if (!showing) window.scrollTo({ top: entry + Math.max(0, offset), behavior: "instant" });
         lenisRef.current?.resize();
         if (settling) settle(0);
@@ -698,6 +924,7 @@ export function CrtIntro({ panels, wallPosters }: { panels: Record<ChannelId, Re
       const previousRestoration = history.scrollRestoration;
       history.scrollRestoration = "manual";
       const onHistory = () => {
+        finishDrag(false);
         if (!["/", ...channels.map(item => item.href)].includes(location.pathname)) return;
         if (scrollingBack && location.pathname === "/") {
           scrollingBack = false;
@@ -720,10 +947,11 @@ export function CrtIntro({ panels, wallPosters }: { panels: Record<ChannelId, Re
       window.addEventListener("resize", onResize);
       window.addEventListener("scroll", onNativeScroll, { passive: true });
       const onVisibilityChange = () => {
-        if (!document.hidden) {
-          scroll(true);
-        }
+        if (document.hidden) finishDrag(false);
+        else scroll(true);
       };
+      const cancelDrag = () => finishDrag(false);
+      window.addEventListener("blur", cancelDrag);
       document.addEventListener("visibilitychange", onVisibilityChange);
       dispose = () => {
         history.scrollRestoration = previousRestoration;
@@ -731,9 +959,18 @@ export function CrtIntro({ panels, wallPosters }: { panels: Record<ChannelId, Re
         window.removeEventListener("resize", onResize);
         choosePosters.current = updateInspection.current = null;
         cancelAnimationFrame(zoomFrame);
+        finishDrag(false);
+        stage.style.removeProperty("cursor");
+        sceneElement.removeEventListener("pointerdown", onDown);
         sceneElement.removeEventListener("pointermove", onPoint);
         sceneElement.removeEventListener("pointerleave", onLeave);
+        sceneElement.removeEventListener("pointerup", onUp);
+        sceneElement.removeEventListener("pointercancel", onCancel);
+        sceneElement.removeEventListener("lostpointercapture", onCancel);
+        sceneElement.removeEventListener("touchstart", onTouchStart);
         sceneElement.removeEventListener("click", onPick, true);
+        window.removeEventListener("keydown", cancelOnEscape, true);
+        window.removeEventListener("blur", cancelDrag);
         records.dispose();
         window.removeEventListener("scroll", onNativeScroll);
         document.removeEventListener("visibilitychange", onVisibilityChange);
@@ -796,11 +1033,12 @@ export function CrtIntro({ panels, wallPosters }: { panels: Record<ChannelId, Re
   }, [poweredOn, selected.name]);
 
   useLayoutEffect(() => {
+    wallPositionsRef.current = positions;
     if (inIntro) choosePosters.current?.(posters);
-  }, [inIntro, posters]);
+  }, [inIntro, posters, positions]);
 
   useLayoutEffect(() => {
-    if (inIntro) updateInspection.current?.();
+    if (inIntro) updateInspection.current?.(wallOpen ? null : poster?.id ?? null);
   }, [inIntro, wallOpen, poster?.id]);
 
   const viewerIndex = viewerId === null ? -1 : posters.findIndex(item => item.id === viewerId);
@@ -816,7 +1054,10 @@ export function CrtIntro({ panels, wallPosters }: { panels: Record<ChannelId, Re
       aria-label="TV channel selector"
       aria-hidden={!inIntro}
       style={{ visibility: inIntro ? "visible" : "hidden" }}
+      onPointerMoveCapture={event => { event.currentTarget.dataset.input = event.pointerType; }}
+      onPointerDownCapture={event => { event.currentTarget.dataset.input = event.pointerType; }}
       onKeyDown={(event) => {
+        event.currentTarget.dataset.input = "keyboard";
         if (!wallOpen && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
           event.preventDefault();
           if (event.currentTarget.querySelector('[data-tuning="true"]')) tune(event.key === "ArrowRight" ? 1 : -1);
@@ -841,22 +1082,26 @@ export function CrtIntro({ panels, wallPosters }: { panels: Record<ChannelId, Re
         <a ref={skipRef} className="tv-startup-skip" href="#main" hidden
           onClick={event => { event.preventDefault(); window.cxsTvStartup?.fallback(); }}
           onBlur={event => { event.currentTarget.hidden = true; }}>
-          Skip to portfolio
+          Skip to Work
         </a>
         <div className="crt-intro-scene" data-powered={poweredOn} data-wall={wallOpen} data-inspect={Boolean(poster)}>
           {inIntro && viewerId !== null && posters.length > 0 && <PosterViewer channel={selected.name} posters={posters}
             index={Math.max(0, viewerIndex)} onSelect={setViewerId} onClose={closeViewer} />}
-          {wallOpen && <PosterWall channel={selected.name} posters={posters} selected={poster?.id ?? null}
+          {wallOpen && <PosterWall key={selected.id} channel={selected.name} posters={posters} selected={poster?.id ?? null}
             emptyMessage={selected.id === "personal" ? music.status === "loading" ? "Loading playlist…" : "No playlist artwork available." : "No published posters yet."}
-            closeRef={wallClose} onClose={closeWall} onPreview={setPosterId} onOpen={openViewer} />}
+            closeRef={wallClose} onClose={closeWall} onPreview={setPosterId} onOpen={openViewer}
+            onReorder={movePoster} onReset={reset} customized={customized} />}
           <div className="crt-picture">
             <div className="crt-intro-logo" ref={logoRef} aria-hidden="true">
-              <div key={selected.id} hidden={Boolean(poster)} className="crt-channel-roll" data-direction={tuned.roll?.direction}
+              <div key={selected.id} className="crt-channel-roll" data-direction={tuned.roll?.direction}
                 onAnimationEnd={() => setTuned(current => current === tuned ? { id: current.id } : current)}>
                 {tuned.roll && <span className="crt-channel-outgoing">{tuned.roll.from}</span>}
                 <span>{selected.name}</span>
               </div>
-              {poster && <PosterInfo poster={poster} />}
+              <small className="tv-entry-hint" data-seen={hasEntered}>
+                <b>Click to enter</b><i>Tap to enter</i><em>Press Enter</em>
+              </small>
+              <PosterInfo poster={poster} />
             </div>
             <div className="crt-glass-shutter" aria-hidden="true" />
             <div className="crt-intro-stage" ref={stageRef} aria-hidden="true" />
@@ -872,28 +1117,28 @@ export function CrtIntro({ panels, wallPosters }: { panels: Record<ChannelId, Re
           </div>
           <span className="sr-only" role="status">{inIntro ? poster ? `${poster.title}. ${poster.description}` : selected.name : ""}</span>
           {available.length > 1 && ([-1, 1] as const).map(direction =>
-            <button type="button" key={direction} className={direction < 0 ? "tv-arrow tv-prev" : "tv-arrow tv-next"}
+            <TvArrowButton key={direction} direction={direction < 0 ? "previous" : "next"}
+              className={direction < 0 ? "tv-arrow tv-prev" : "tv-arrow tv-next"}
               aria-label={direction < 0 ? "Previous channel" : "Next channel"}
-              disabled={!poweredOn || wallOpen} onClick={() => tune(direction)}>
-              <HugeiconsIcon icon={direction < 0 ? ArrowLeft01Icon : ArrowRight01Icon} size={26} aria-hidden="true" />
-            </button>
+              disabled={!poweredOn || wallOpen} onClick={() => tune(direction)} />
           )}
           <div className="crt-power-area" inert={wallOpen}>
             <button
               ref={powerRef}
               className="crt-power"
               type="button"
-              aria-pressed={poweredOn}
+              role="switch"
+              aria-label="TV power"
+              aria-checked={poweredOn}
               onClick={() => { setPosterId(null); setPoweredOn(previous => !previous); }}
             >
-              <span className="crt-power-label">
-                <span className="crt-power-click">Click</span><span className="crt-power-tap">Tap</span> to turn <strong>ON/OFF</strong>
-              </span>
+              <HugeiconsIcon icon={PowerIcon} size={16} aria-hidden="true" />
             </button>
+            <button ref={enterRef} className="crt-glass-entry" type="button" disabled={!poweredOn}
+              onFocus={() => setPosterId(null)} aria-label={`Enter ${selected.name}`} onClick={() => settleRef.current?.(0.86)} />
           </div>
           <div className="crt-intro-controls" inert={wallOpen}>
-            <p>Scroll to enter</p>
-            <button ref={enterRef} type="button" onClick={() => settleRef.current?.(0.86)}>Enter {selected.name}</button>
+            <p>{poweredOn && posters.length > 0 ? "Drag posters to arrange · " : ""}Scroll to enter</p>
             <button type="button" ref={wallButton} className="explore-wall" disabled={!poweredOn}
               onClick={() => { setPosterId(null); setWallOpen(true); }}>Explore wall</button>
           </div>

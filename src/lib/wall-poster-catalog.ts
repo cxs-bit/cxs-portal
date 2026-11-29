@@ -1,13 +1,10 @@
 import "server-only";
 
-import { getPublishedChannels } from "./channels";
-import { projects, site } from "./site";
+import { projects } from "./site";
 import type { WallPosterCatalog } from "./wall-posters";
 
-export async function getWallPosterCatalog(): Promise<WallPosterCatalog> {
-  const { personal } = await getPublishedChannels();
-  const portrait = personal?.portrait;
-  const portfolio: WallPosterCatalog["portfolio"] = projects.flatMap((project) => {
+export function getWallPosterCatalog(): WallPosterCatalog {
+  const work: WallPosterCatalog["work"] = projects.flatMap((project) => {
     const screenshots = project.gallery?.length
       ? project.gallery
       : project.screenshot ? [{ ...project.screenshot, caption: project.title }] : [];
@@ -19,6 +16,7 @@ export async function getWallPosterCatalog(): Promise<WallPosterCatalog> {
         source: project.title,
         description: screenshot.alt,
         image: screenshot.src,
+        demo: project.demo,
         kind: "project" as const,
       })),
       ...(project.technologies ?? []).map((technology) => ({
@@ -31,14 +29,5 @@ export async function getWallPosterCatalog(): Promise<WallPosterCatalog> {
     ];
   });
 
-  return {
-    portfolio,
-    work: [{
-      id: "work-portrait",
-      title: site.name ?? "Carlos Sosa",
-      description: portrait?.alt ?? "Portrait coming soon.",
-      image: portrait?.href,
-      kind: "portrait",
-    }],
-  };
+  return { work };
 }

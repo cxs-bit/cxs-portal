@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { afterEach, expect, it, vi } from "vitest";
 import { createRecordWall } from "../src/components/tv-record-wall";
-import type { WallPoster } from "../src/lib/wall-posters";
+import type { WallPosition, WallPoster } from "../src/lib/wall-posters";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -28,8 +28,11 @@ function setup(motionAllowed = false) {
   vi.stubGlobal("fetch", fetchArtwork);
   const records = createRecordWall(THREE, motionAllowed);
   const redraw = vi.fn();
-  const show = (posters: WallPoster[], signal = new AbortController().signal) =>
-    records.setPosters(posters, signal, redraw);
+  const show = (
+    posters: WallPoster[],
+    signal = new AbortController().signal,
+    positions?: Record<string, WallPosition>,
+  ) => records.setPosters(posters, signal, redraw, positions);
   return { records, show, drawImage, fetchArtwork, redraw, close };
 }
 
@@ -43,6 +46,8 @@ it("reuses unchanged artwork, removes old slots, and restores cached artwork acr
   const b = poster("b", "/b");
 
   await show([a, b]);
+  // Keep the square center of the video thumbnail sharp on the 3D sleeve.
+  expect(drawImage.mock.calls[0].slice(1)).toEqual([300, 0, 600, 600, 0, 0, 512, 512]);
   redraw.mockClear();
   drawImage.mockClear();
   await show([{ ...a }, { ...b }]);
@@ -174,4 +179,136 @@ it("staggers entry, keeps refreshes steady, and reverses interrupted channel fad
   records.dispose();
   expect(cancel).toHaveBeenCalledOnce();
   expect(frame).toBeUndefined();
+});
+
+it("retargets poster emphasis from its current pose without interrupting channel opacity", async () => {
+  vi.stubGlobal("requestAnimationFrame", () => 1);
+  vi.stubGlobal("cancelAnimationFrame", vi.fn());
+  const { records, show } = setup(true);
+  const posters = [poster("dashboard", undefined, "project"), poster("stack", undefined, "technology")];
+  await show(posters);
+  const [dashboard, stack] = records.wall.children as THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>[];
+  const width = dashboard.scale.x;
+  const rotation = dashboard.rotation.z;
+  const tint = stack.material.color.clone();
+  records.inspect("dashboard")!(0.5);
+  const halfway = dashboard.scale.x;
+  expect(halfway).toBeGreaterThan(width);
+  expect(dashboard.rotation.z).toBeLessThan(rotation);
+  expect(stack.material.color.r).toBeLessThan(tint.r);
+  expect(stack.material.opacity).toBe(0);
+  await show(posters);
+  expect(dashboard.scale.x).toBe(halfway);
+
+  const switchPoster = records.inspect("stack")!;
+  switchPoster(0);
+  expect(dashboard.scale.x).toBe(halfway);
+  switchPoster(1);
+  expect(dashboard.scale.x).toBe(width);
+  expect(stack.scale.x).toBeGreaterThan(1);
+  expect(stack.material.color).toEqual(tint);
+
+  records.inspect(null)!(1);
+  expect(dashboard.rotation.z).toBe(rotation);
+  expect(dashboard.material.color).toEqual(tint);
+  expect(stack.scale.x).toBe(1);
+  records.dispose();
+});
+
+it("slides intervening prints through canonical slots and keeps a committed slide on gallery refresh", async () => {
+  let frame: FrameRequestCallback | undefined;
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    expect(frame).toBeUndefined();
+    frame = callback;
+    return 1;
+  });
+  vi.stubGlobal("cancelAnimationFrame", vi.fn());
+  function advance(now: number) {
+    const callback = frame!;
+    frame = undefined;
+    callback(now);
+  }
+
+  const { records, show, redraw } = setup(true);
+  const tracks = ["one", "two", "three", "four"].map(id => poster(id));
+  await show(tracks);
+  advance(0);
+  advance(500);
+  const [first, second, third, fourth] = records.wall.children;
+  const origins = records.wall.children.map(mesh => mesh.position.clone());
+
+  first.position.copy(origins[2]).setX(origins[2].x + 0.1);
+  expect(records.previewInsertion("one", origins[2].x, origins[2].y, redraw)).toBe("three");
+  expect(first.position.z).toBeGreaterThan(fourth.position.z);
+  expect(second.position).toEqual(origins[1]);
+  advance(600);
+  advance(621);
+  expect(second.position).not.toEqual(origins[1]);
+  expect(third.position).toEqual(origins[2]);
+  advance(710);
+  const midway = second.position.x;
+  expect(midway).toBeCloseTo((origins[0].x + origins[1].x) / 2);
+  expect(third.position.x).toBeGreaterThan(origins[2].x);
+  expect(third.position.x).toBeLessThan((origins[1].x + origins[2].x) / 2);
+  expect(fourth.position).toEqual(origins[3]);
+
+  expect(records.previewInsertion("one", origins[0].x, origins[0].y, redraw)).toBe("one");
+  advance(720);
+  expect(second.position.x).toBe(midway);
+  advance(745);
+  expect(second.position.x).toBe(midway);
+  advance(775);
+  expect(second.position.x).toBeGreaterThan(midway);
+
+  expect(records.previewInsertion("one", origins[2].x, origins[2].y, redraw)).toBe("three");
+  advance(780);
+  advance(890);
+  const beforeRefresh = second.position.x;
+  expect(records.previewInsertion("one", origins[2].x, origins[2].y, redraw)).toBe("three");
+  expect(records.endInsertion("one", true, redraw)).toBe("three");
+  await show([tracks[1], tracks[2], tracks[0], tracks[3]]);
+  expect(second.position.x).toBe(beforeRefresh);
+  advance(1000);
+  expect(second.position).toEqual(origins[0]);
+  expect(third.position).not.toEqual(origins[1]);
+  advance(1220);
+  expect(third.position).toEqual(origins[1]);
+  expect(first.position).toEqual(origins[2]);
+
+  redraw.mockClear();
+  await show([tracks[1], tracks[2], tracks[0], tracks[3]]);
+  expect(frame).toBeUndefined();
+  expect(redraw).not.toHaveBeenCalled();
+  records.dispose();
+});
+
+it("restores multi-poster previews and uses saved coordinates for the lone portrait", async () => {
+  const { records, show, redraw } = setup();
+  const tracks = ["one", "two", "three"].map(id => poster(id));
+  const points = { one: { x: 3, y: 1 } };
+  await show(tracks, undefined, points);
+  const [first, second, third] = records.wall.children;
+  const origins = records.wall.children.map(mesh => mesh.position.clone());
+  expect(first.position.x).not.toBe(points.one.x);
+
+  first.position.copy(origins[2]);
+  expect(records.previewInsertion("one", first.position.x, first.position.y, redraw)).toBe("three");
+  expect(second.position).toEqual(origins[0]);
+  expect(third.position).toEqual(origins[1]);
+  expect(records.endInsertion("one", false, redraw)).toBe("one");
+  expect(records.wall.children.map(mesh => mesh.position)).toEqual(origins);
+
+  first.position.setX(origins[0].x + 0.1);
+  expect(records.previewInsertion("one", first.position.x, first.position.y, redraw)).toBe("one");
+  expect(records.endInsertion("one", true, redraw)).toBe("one");
+  expect(records.wall.children.map(mesh => mesh.position)).toEqual(origins);
+
+  await show([poster("one", undefined, "portrait")], undefined, points);
+  const item = records.movable("one")!;
+  expect(item.origin).toEqual({ x: -1.12, y: 2.63 });
+  expect(item.mesh.position).toMatchObject(points.one);
+  expect(records.previewInsertion("one", 1, 2, redraw)).toBe("one");
+  expect(records.endInsertion("one", false, redraw)).toBe("one");
+  expect(item.mesh.position).toMatchObject(points.one);
+  records.dispose();
 });

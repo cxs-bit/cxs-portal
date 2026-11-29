@@ -6,7 +6,7 @@ const config: NextConfig = {
   poweredByHeader: false,
   turbopack: { root: process.cwd() },
   outputFileTracingIncludes: {
-    "/*": ["./content/channels/work.json", "./content/channels/personal.json"],
+    "/*": ["./content/channels/personal.json"],
     ...(previewBranch ? {
       "/": ["./content/channels/private/*.json"],
       "/\\[channel\\]": ["./content/channels/private/*.json"],
@@ -20,6 +20,12 @@ const config: NextConfig = {
   outputFileTracingExcludes: previewBranch
     ? {}
     : { "/*": ["./content/channels/private/**/*"] },
+  async redirects() {
+    return [
+      { source: "/portfolio", destination: "/work", permanent: true },
+      { source: "/", has: [{ type: "query", key: "tune", value: "portfolio" }], destination: "/?tune=work", permanent: true },
+    ];
+  },
   async headers() {
     return ["/preview/:path*", "/api/auth/:path*"].map((source) => ({
       source,
