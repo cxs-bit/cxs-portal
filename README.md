@@ -31,23 +31,28 @@ self-host the licensed WOFF2 and set `--font-thunder` to its family name.
 
 ## TV channels
 
-Share `/portfolio` for projects, `/work` for the professional profile, and
-`/personal` for the portrait and music. The shop at `/` offers channels that
-have content. The arrows tune the preview. Scroll or use the entry button
-to open the selected destination.
+Share `/work` for projects and the devlog, or `/personal` for music and personal material.
+Existing `/portfolio` links redirect to `/work`. In the TV room, tune with the arrows,
+then tap the screen, scroll, or press Enter on the focused screen to open the channel.
 
-The presence of an approved `content/channels/work.json` or
-`content/channels/personal.json` publishes that channel. Each file takes the
-following shape. Replace the example values with owner-approved material.
+The entry hint sits below the channel name and reads “Tap to enter”,
+“Click to enter”, or “Press Enter” according to the input method. It persists
+across tuning until the visitor first enters a channel during that visit.
+Keyboard focus always reveals the hint.
 
-```json
-{
-  "introduction": "Professional introduction",
-  "cv": { "href": "/files/cv.pdf", "label": "Read my CV (PDF)" },
-  "approach": ["A working principle"],
-  "education": [{ "qualification": "Qualification", "school": "Institution", "period": "Dates" }]
-}
-```
+The poster preview replaces the channel name and hint while a visitor
+hovers over a poster or focuses it with the keyboard. Track previews show the
+full cover, title, and artist over a darkened backdrop drawn from the cover.
+Technology previews show the tool’s logo and name with “Used in” followed by
+the project title. Project previews show a screenshot with a short caption. Opening a project
+still leads with its demo. Leaving the poster or focusing the TV restores the
+channel display with a crossfade.
+
+On touchscreens, one tap opens the poster. A track opens its full cover with
+a “Listen on YouTube Music” action. A project with a demo opens directly to
+the demo.
+
+Publish Personal through `content/channels/personal.json` using owner-approved material.
 
 ```json
 {
@@ -62,8 +67,7 @@ when a photo, caption, and alt text are supplied. Use the shared URL of a
 public or unlisted YouTube Music playlist. The player follows the playlist order
 and provides a direct link for tracks that restrict embedded playback.
 
-The Portfolio wall displays published project screenshots and their technology logos.
-The Work wall uses the published portrait when available and a portrait placeholder otherwise.
+The Work wall displays published project screenshots and their technology logos.
 The Personal wall uses YouTube's public oEmbed response for one thumbnail
 from this playlist. To show thumbnails from multiple tracks, enable
 the [YouTube Data API v3](https://developers.google.com/youtube/v3/getting-started)
@@ -73,10 +77,9 @@ The visible Personal wall checks the playlist once a minute and when you return 
 Vercel shares successful playlist lookups for 30 seconds. The wall downloads only
 changed sleeves and displays track titles and channel names from YouTube.
 
-Stage drafts in the Git-ignored `content/channels/private/` directory using
-the same filenames. Sign in at `/preview` with the owner account and open the
-shop. Store draft files under `private/work/` or `private/personal/` and link
-to `/preview/channel-assets/work/<file>` or its Personal equivalent.
+Stage Personal drafts in the Git-ignored `content/channels/private/personal.json`.
+Sign in at `/preview` with the owner account and open the shop. Store draft
+assets under `private/personal/` and link to `/preview/channel-assets/personal/<file>`.
 After approval, move the assets to public paths, update their links, and
 publish the JSON. URLs may also point to approved HTTPS assets.
 

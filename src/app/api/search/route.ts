@@ -18,7 +18,7 @@ export async function GET(request: Request) {
   const [posts, published] = await Promise.all([listPublishedPosts(), getPublishedChannels()]);
   const entries = [
     ...pages.map((result) => ({ result })),
-    ...channels.filter(channel => channel.id === "portfolio" || published[channel.id])
+    ...channels.filter(channel => channel.id === "work" || published[channel.id])
       .map(({ name: title, href, description, id }) => ({
         result: { title, href, description, kind: "page" as const },
         keywords: id === "personal" && published.personal?.playlist ? ["playlist", "YouTube Music"] : [],

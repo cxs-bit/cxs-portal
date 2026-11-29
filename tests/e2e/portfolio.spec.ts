@@ -20,7 +20,7 @@ test("lights nearby buttons while preserving the native cursor", async ({ page }
 
   await search.hover();
   await expect(search).toHaveCSS("background-image", /radial-gradient/);
-  await page.goto("/portfolio");
+  await page.goto("/work");
   const hero = page.getByRole("region", { name: "Building for the web Showing the work" });
   await hero.getByRole("link", { name: "Explore the work" }).hover();
   await expect(spotlight).toHaveJSProperty("hidden", true);
@@ -40,12 +40,12 @@ test("supports keyboard navigation and search dismissal", async ({ page }) => {
   const menu = navigation.getByRole("button", { name: "Menu" });
   await menu.focus();
   await page.keyboard.press("Enter");
-  const portfolio = navigation.getByRole("link", { name: "Portfolio", exact: true });
-  await expect(portfolio).toHaveAttribute("aria-current", "page");
+  const work = navigation.getByRole("link", { name: "Work", exact: true });
+  await expect(work).toHaveAttribute("aria-current", "page");
   await expect(navigation.getByRole("button", { name: "Close" })).toHaveAttribute("aria-expanded", "true");
-  await portfolio.focus();
+  await work.focus();
   await page.keyboard.press("Escape");
-  await expect(portfolio).toBeHidden();
+  await expect(work).toBeHidden();
   await expect(menu).toBeFocused();
 
   const search = page.getByRole("button", { name: "Search", exact: true });

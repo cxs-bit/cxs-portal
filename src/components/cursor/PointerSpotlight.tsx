@@ -40,7 +40,7 @@ export function PointerSpotlight() {
       frame = 0;
       if (!halo || !pointer) return;
       const { x, y } = pointer;
-      if (document.elementFromPoint(x, y)?.closest(".hero")) {
+      if (document.elementFromPoint(x, y)?.closest(".hero, .crt-intro")) {
         halo.hidden = true;
         lit.forEach(clearButton);
         lit.clear();
@@ -48,7 +48,7 @@ export function PointerSpotlight() {
       }
       const nearby = [];
       for (const button of document.querySelectorAll<HTMLElement>(buttonSelector)) {
-        if (button.closest(".hero, [inert], [aria-hidden=true]")) continue;
+        if (button.closest(".hero, .crt-intro, [inert], [aria-hidden=true]")) continue;
         const bounds = button.getBoundingClientRect();
         if (!bounds.width || !bounds.height) continue;
         const dx = Math.max(bounds.left - x, 0, x - bounds.right);

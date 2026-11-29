@@ -18,6 +18,7 @@ describe("playlist artwork", () => {
           title: " First Track ",
           videoOwnerChannelTitle: "First Artist",
           channelTitle: "Playlist Owner",
+          resourceId: { videoId: "AbC_123-xyz" },
           thumbnails: { high: { url: high }, default: { url: medium } },
         } },
         { snippet: { thumbnails: { high: { url: high } } } },
@@ -33,12 +34,12 @@ describe("playlist artwork", () => {
     await expect(getPlaylistArtwork(playlist, apiKey)).resolves.toEqual({
       covers: [high, medium],
       posters: [
-        { id: `track:${high}`, title: "First Track", description: "First Artist", image: high, kind: "track" },
+        { id: `track:${high}`, title: "First Track", description: "First Artist", listenUrl: "https://music.youtube.com/watch?v=AbC_123-xyz", image: high, kind: "track" },
         { id: `track:${medium}`, title: "YouTube track", description: "", image: medium, kind: "track" },
       ],
     });
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
-      new URL("https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&playlistId=PLExample&maxResults=50&fields=items%28snippet%28thumbnails%2Ctitle%2CvideoOwnerChannelTitle%29%29"),
+      new URL("https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&playlistId=PLExample&maxResults=50&fields=items%28snippet%28thumbnails%2Ctitle%2CvideoOwnerChannelTitle%2CresourceId%2FvideoId%29%29"),
       {
         headers: { "X-Goog-Api-Key": apiKey },
         redirect: "error",
@@ -58,6 +59,32 @@ describe("playlist artwork", () => {
     const artwork = await getPlaylistArtwork(playlist, apiKey);
     expect(artwork?.covers).toHaveLength(16);
     expect(artwork?.posters.map((poster) => poster.image)).toEqual(artwork?.covers);
+  });
+
+  it("uses the largest verified image while keeping IDs from earlier wall layouts", async () => {
+    const maxres = "https://i.ytimg.com/vi/example/maxresdefault.jpg";
+    const larger = "https://i.ytimg.com/vi/other/custom.jpg";
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({
+      items: [
+        { snippet: { thumbnails: { medium: { url: medium }, maxres: { url: maxres } } } },
+        { snippet: { thumbnails: { medium: { url: medium }, maxres: { url: larger } } } },
+        { snippet: { thumbnails: {
+          high: { url: high },
+          alternate: { url: larger, width: 1920, height: 1080 },
+          uhd: { url: "https://example.org/cover.jpg" },
+          qhd: { url: "https://i.ytimg.com/vi/other/small.jpg", width: 120, height: 90 },
+        } } },
+      ],
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const artwork = await getPlaylistArtwork(playlist, apiKey);
+    expect(artwork?.covers).toEqual([maxres, larger]);
+    expect(artwork?.posters.map(({ id, image }) => ({ id, image }))).toEqual([
+      { id: `track:${medium}`, image: maxres },
+      { id: `track:${high}`, image: larger },
+    ]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("accepts additional thumbnail sizes and skips malformed items or sizes", async () => {
@@ -89,6 +116,7 @@ describe("playlist artwork", () => {
         description: "Playlist Owner",
         image: high,
         kind: "playlist",
+        listenUrl: playlist,
       }],
     });
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith(

@@ -33,18 +33,18 @@ export function SiteNavigation({ channels, email, social }: {
   const [open, setOpen] = useState(false);
   const header = useRef<HTMLElement>(null);
   const active = channels.find(channel => channel.href === pathname);
-  const shop = "/?tune=" + (active?.id ?? "portfolio");
+  const shop = "/?tune=" + (active?.id ?? "work");
   const items: CardNavItem[] = [
     { label: "Channels", ariaLabel: "TV channels", links: channels.map(channel => ({
       label: channel.name, href: channel.href, reloadDocument: true,
-      ariaCurrent: active === channel || (pathname === "/" && channel.id === "portfolio") ? "page" : undefined,
+      ariaCurrent: active === channel || (pathname === "/" && channel.id === "work") ? "page" : undefined,
     })) },
     { label: "About", links: [
-      { label: "About me", href: "/portfolio#about-title", reloadDocument: true },
+      { label: "About me", href: "/work#about-title", reloadDocument: true },
       { label: "Devlog", href: "/blog", ariaCurrent: pathname === "/blog" ? "page" : pathname.startsWith("/blog/") ? "location" : undefined },
     ] },
     { label: "Projects", links: [
-      { label: "Featured work", href: "/portfolio#featured-work", reloadDocument: true },
+      { label: "Featured work", href: "/work#featured-work", reloadDocument: true },
       { label: "Projects", href: "/projects", ariaCurrent: pathname === "/projects" ? "page" : undefined },
     ] },
     { label: "Contact", links: [{ label: "Email", href: "mailto:" + email }, social] },

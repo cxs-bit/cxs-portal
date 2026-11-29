@@ -6,7 +6,7 @@ import { cache } from "react";
 import type { ZodType } from "zod";
 import { hasOwnerSession } from "./auth";
 import { previewOwnerId } from "./preview-policy";
-import { personalSchema, workSchema } from "./channel-data";
+import { personalSchema } from "./channel-data";
 
 export const channelDirectory = join(process.cwd(), "content", "channels");
 
@@ -21,7 +21,6 @@ async function load<T>(id: string, schema: ZodType<T>, draft: boolean) {
 }
 
 export const getPublishedChannels = cache(async () => ({
-  work: await load("work", workSchema, false),
   personal: await load("personal", personalSchema, false),
 }));
 
@@ -29,7 +28,6 @@ export const getVisibleChannels = cache(async () => {
   const published = await getPublishedChannels();
   if (!previewOwnerId(process.env) || !(await hasOwnerSession())) return published;
   return {
-    work: (await load("work", workSchema, true)) ?? published.work,
     personal: (await load("personal", personalSchema, true)) ?? published.personal,
   };
 });

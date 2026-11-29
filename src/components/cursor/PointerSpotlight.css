@@ -7,6 +7,9 @@
   pointer-events: none;
 }
 
+/* The TV room renders its own light behind the artwork. */
+html:has(.crt-intro[aria-hidden="false"]) .pointer-spotlight { visibility: hidden; }
+
 .pointer-spotlight::before,
 .pointer-spotlight::after {
   content: "";
