@@ -717,6 +717,12 @@ html:has(#tv-startup[open]) { overflow: hidden; }
 @media (max-width: 360px) {
   .tv-channel-count { top: 1.9rem; }
 }
+@media (orientation: landscape) and (max-height: 450px) {
+  .crt-power-label {
+    position: fixed; top: max(3.4rem, calc(env(safe-area-inset-top) + 2rem));
+    left: max(1.25rem, 4vw, env(safe-area-inset-left)); transform: none;
+  }
+}
 /* The same cabinet serves as the monitor beside the exposed wall. */
 .crt-picture {
   position: absolute; inset: 0; z-index: 1;
